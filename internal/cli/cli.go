@@ -283,7 +283,7 @@ func parse(args []string, valueFlags ...string) (inv invocation, err error) {
 			continue
 		}
 		name, val, hasVal := strings.Cut(a[2:], "=")
-		if (name == "yes" || name == "all" || name == "all-projects" || name == "exact" || name == "with-mcp" || name == "enable-plugin" || name == "dry-run" || name == "purge-data" || name == "manual" || name == "detached" || name == "due" || name == "with-sessions" || name == "no-sessions" || name == "secrets-stdin") && !hasVal { // switches that take no value
+		if (name == "yes" || name == "all" || name == "all-projects" || name == "exact" || name == "with-mcp" || name == "enable-plugin" || name == "dry-run" || name == "purge-data" || name == "manual" || name == "detached" || name == "due" || name == "with-sessions" || name == "no-sessions" || name == "secrets-stdin" || name == "background-serve") && !hasVal { // switches that take no value
 			inv.flags[name] = "true"
 			continue
 		}
@@ -441,7 +441,7 @@ func dispatch(inv invocation) error {
 	case "forget":
 		return forgetCmd(inv, rest)
 	case "dashboard":
-		if len(rest) != 0 || len(inv.flags) != 0 {
+		if len(rest) != 0 { // dashboard() checks its own options
 			return usageErr("usage: sessionkeep dashboard")
 		}
 		return dashboard(inv)

@@ -68,6 +68,11 @@ type Server struct {
 	csrf      string
 	lastSeen  time.Time
 	now       func() time.Time
+
+	lastRequest time.Time     // when the last request from this server's own page arrived
+	idleTick    time.Duration // how often StopWhenIdle looks; tests make it short
+	closeOnce   sync.Once
+	closed      chan struct{}
 }
 
 func token() string {
@@ -86,7 +91,7 @@ func Listen(run Runner, version string) (*Server, error) {
 		return nil, err
 	}
 	port := l.Addr().(*net.TCPAddr).Port
-	s := &Server{run: run, version: version, listener: l, now: time.Now,
+	s := &Server{run: run, version: version, listener: l, now: time.Now, closed: make(chan struct{}),
 		origin: fmt.Sprintf("http://127.0.0.1:%d", port),
 		hosts:  map[string]bool{fmt.Sprintf("127.0.0.1:%d", port): true, fmt.Sprintf("localhost:%d", port): true},
 	}
@@ -115,7 +120,40 @@ func (s *Server) Serve() error {
 }
 
 // Close stops the server.
-func (s *Server) Close() error { return s.listener.Close() }
+func (s *Server) Close() error {
+	s.closeOnce.Do(func() { close(s.closed) })
+	return s.listener.Close()
+}
+
+// StopWhenIdle closes the server once no request has arrived for after. A dashboard started in
+// the background by Claude uses it, so dashboards nobody uses do not pile up.
+func (s *Server) StopWhenIdle(after time.Duration) {
+	s.mu.Lock()
+	s.lastRequest = s.now()
+	tick := s.idleTick
+	s.mu.Unlock()
+	if tick <= 0 {
+		tick = min(after/60, time.Minute)
+	}
+	go func() {
+		t := time.NewTicker(tick)
+		defer t.Stop()
+		for {
+			select {
+			case <-s.closed:
+				return
+			case <-t.C:
+				s.mu.Lock()
+				idle := s.now().Sub(s.lastRequest) >= after
+				s.mu.Unlock()
+				if idle {
+					s.Close()
+					return
+				}
+			}
+		}
+	}()
+}
 
 // Handler returns the complete request handler, including the security checks.
 func (s *Server) Handler() http.Handler {
@@ -150,6 +188,10 @@ func (s *Server) Handler() http.Handler {
 			fail(w, http.StatusForbidden, "cross_origin", "requests from other sites are not accepted")
 			return
 		}
+		// Only requests that passed the checks above keep a background dashboard running.
+		s.mu.Lock()
+		s.lastRequest = s.now()
+		s.mu.Unlock()
 
 		switch {
 		case r.URL.Path == "/auth":
