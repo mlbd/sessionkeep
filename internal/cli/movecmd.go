@@ -66,10 +66,21 @@ func moveCmd(inv invocation, rest []string) error {
 		}
 		if inside(m.OldCopy, self) {
 			done = append(done, "The old copy in "+m.OldCopy+" was left in place, because this program is running from it.")
-		} else if removed, _, err := install.Uninstall(m.OldCopy, self); err != nil && !errors.Is(err, install.ErrNotInstalled) {
-			return &cmdError{ExitFailure, "remove_failed", "The old copy could not be removed: " + err.Error()}
 		} else {
+			// The old plugin and its local marketplace live in that folder: Claude Code forgets
+			// them first, so nothing in Claude Code points at a folder that is gone. Either may
+			// already be gone from Claude Code; that is not an error.
+			acct := hookAccount(inv.getenv)
+			_, errPlugin := claudeFor(inv, acct, "plugin", "uninstall", pluginID)
+			_, errMarket := claudeFor(inv, acct, "plugin", "marketplace", "remove", install.MarketplaceName)
+			removed, _, err := install.Uninstall(m.OldCopy, self)
+			if err != nil && !errors.Is(err, install.ErrNotInstalled) {
+				return &cmdError{ExitFailure, "remove_failed", "The old copy could not be removed: " + err.Error()}
+			}
 			done = append(done, fmt.Sprintf("The old copy in %s is removed (%d files).", m.OldCopy, len(removed)))
+			if errPlugin != nil || errMarket != nil {
+				done = append(done, fmt.Sprintf("If Claude Code still lists the old plugin, run in your own terminal: claude plugin uninstall %s, then claude plugin marketplace remove %s", pluginID, install.MarketplaceName))
+			}
 		}
 	}
 	if len(done) == 0 {

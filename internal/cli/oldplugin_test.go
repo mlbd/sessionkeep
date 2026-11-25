@@ -110,3 +110,21 @@ func TestOldPluginOnReadsTheDefaultConfigFolder(t *testing.T) {
 		t.Fatal("CLAUDE_CONFIG_DIR names another account, where the old plugin is not on")
 	}
 }
+
+// Standing aside still reads the host's whole payload, so Claude Code never writes into a closed pipe.
+func TestStandingAsideStillReadsTheHookInput(t *testing.T) {
+	sb := newSandbox(t)
+	app := sb.dir("app")
+	sb.ok("project", "add", app, "--capture", "conversation")
+	sb.claudeSettings(oldOn)
+	asChannel(t, "plugin")
+	raw, _ := json.Marshal(map[string]string{"session_id": "s-1", "cwd": app, "hook_event_name": "PostToolUse", "tool_response": strings.Repeat("x", 256<<10)})
+	in := strings.NewReader(string(raw))
+	var o, e strings.Builder
+	if code := Run([]string{"hook", "PostToolUse"}, in, &o, &e, func(k string) string { return sb.env[k] }); code != ExitOK || o.Len() != 0 {
+		t.Fatalf("exit %d, stdout %q", code, o.String())
+	}
+	if in.Len() != 0 {
+		t.Fatalf("%d bytes of the hook input were left unread", in.Len())
+	}
+}

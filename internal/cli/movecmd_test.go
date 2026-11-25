@@ -47,8 +47,11 @@ func TestMoveFinishTurnsOffTheOldPluginAndRemovesItsCopy(t *testing.T) {
 	for _, c := range calls() {
 		disables = append(disables, strings.Join(c.Args, " "))
 	}
-	if len(disables) != 1 || disables[0] != "plugin disable sessionkeep@sessionkeep-local" {
-		t.Fatalf("claude was run with %q; want exactly one `plugin disable sessionkeep@sessionkeep-local`", disables)
+	// Turned off first; then, because its folder is removed, Claude Code forgets the old plugin and
+	// its local marketplace, so nothing in Claude Code points at a folder that is gone.
+	want := []string{"plugin disable sessionkeep@sessionkeep-local", "plugin uninstall sessionkeep@sessionkeep-local", "plugin marketplace remove sessionkeep-local"}
+	if strings.Join(disables, "|") != strings.Join(want, "|") {
+		t.Fatalf("claude was run with %q; want %q", disables, want)
 	}
 	if left := files(t, dir); len(left) != 1 || left[0] != "my notes.txt" {
 		t.Fatalf("left in the install folder: %v; want only the user's file", left)
