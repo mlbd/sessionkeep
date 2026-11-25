@@ -17,6 +17,7 @@ SessionKeep is one Go program without CGO. With Go installed:
 
     bash scripts/check.sh                 # formatting, vet, all tests; must print CHECK PASSED
     bash scripts/npm-pack.sh 1.2.3 all    # build the npm package for every platform
+    bash scripts/plugin-pack.sh 1.2.3     # build the Claude Code plugin repository in dist/plugin
 
 Every change needs tests: unit tests for the logic, and failure and security tests where it
 touches capture, redaction, networking, encryption, permissions or process start-up. Say which
@@ -31,6 +32,30 @@ checks ran against real services and which against stand-ins.
 - Do not weaken a test, a redaction rule or a consent step to make something pass.
 - New dependencies need a reason, a pinned version and a compatible licence.
 - Database migrations, once released, never change; add a new one instead.
+
+## Releasing (maintainers)
+
+SessionKeep is delivered as a Claude Code plugin from its own repository,
+`mlbd/sessionkeep-plugin` (D144). A release is built on GitHub, not on a maintainer's computer.
+
+One-time setup, by the owner:
+
+1. Create the public repository `mlbd/sessionkeep-plugin`, empty.
+2. Create a fine-grained personal access token with **Contents: read and write** on that one
+   repository and nothing else.
+3. Save it in `mlbd/sessionkeep` as the Actions secret `PLUGIN_REPO_TOKEN`.
+
+Each release:
+
+    git tag -a v1.2.3 -m "SessionKeep 1.2.3: what changed"
+    git push origin v1.2.3
+
+The `release` workflow then runs `scripts/check.sh`, the launcher tests on Linux, macOS and
+Windows, and `scripts/plugin-pack.sh`. It publishes a GitHub Release with the five programs,
+`SHA256SUMS` and build provenance (check one with
+`gh attestation verify FILE -R mlbd/sessionkeep`), and replaces the plugin repository's single
+commit with the new plugin. The tag's message becomes the release notes. Version numbers go up
+by the last digit unless the release is a major one.
 
 ## Licence
 

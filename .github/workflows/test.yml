@@ -1,0 +1,42 @@
+# Tests on each push to main and each pull request: the full check on Linux, and the plugin and
+# launcher tests on Linux, macOS and Windows (the launcher's #! start is only seen there).
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: scripts/check.sh
+        run: |
+          set -o pipefail
+          bash scripts/check.sh | tee "$RUNNER_TEMP/check.log"
+          grep -qx "CHECK PASSED" "$RUNNER_TEMP/check.log"
+
+  launcher:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: plugin and launcher tests
+        run: go test -count=1 -v ./internal/plugin/
