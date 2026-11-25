@@ -109,7 +109,7 @@ func Write(dir, exe, version string, withMCP bool) error {
 	} else if err := os.Remove(mcpPath); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	for name, body := range Skills(exe) {
+	for name, body := range Skills(exe, "sessionkeep dashboard") {
 		path := filepath.Join(dir, "skills", name, "SKILL.md")
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return err

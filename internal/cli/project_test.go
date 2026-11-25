@@ -392,6 +392,25 @@ func TestQuietIngestIsSilentAndNeverCreatesTheDataDirectory(t *testing.T) {
 	}
 }
 
+func TestPluginReleaseWritesTheShippedPlugin(t *testing.T) {
+	sb := newSandbox(t)
+	dir := filepath.Join(sb.work, "release out")
+	sb.ok("plugin", "release", dir)
+	raw, err := os.ReadFile(filepath.Join(dir, "hooks", "hooks.json"))
+	if err != nil || !strings.Contains(string(raw), `"${CLAUDE_PLUGIN_ROOT}/bin/sessionkeep"`) {
+		t.Fatalf("hooks.json: %s %v", raw, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "commands", "dashboard.md")); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, _ := sb.run("plugin", "release", sb.work); code != ExitFailure {
+		t.Fatalf("releasing into a foreign non-empty directory: exit=%d, want failure", code)
+	}
+	if code, _, _ := sb.run("plugin", "release", dir, "--with-mcp"); code != ExitUsage {
+		t.Fatalf("plugin release takes no --with-mcp (the MCP server is always declared): exit=%d", code)
+	}
+}
+
 func TestPluginWriteCommand(t *testing.T) {
 	sb := newSandbox(t)
 	dir := filepath.Join(sb.work, "plugin out")

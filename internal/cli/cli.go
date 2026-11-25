@@ -104,6 +104,8 @@ Usage:
                                    Generate the Claude Code plugin directory for this binary;
                                    --with-mcp also registers the optional MCP server
                                    (changes no Claude Code setting)
+  sessionkeep plugin release DIR   Write the plugin as shipped in the plugin repository (used by
+                                   scripts/plugin-pack.sh)
   sessionkeep install [--with-mcp] [--enable-plugin]
                                    Copy this program to a stable per-user place and generate the
                                    Claude Code plugin beside it. It changes no Claude Code setting
@@ -452,8 +454,14 @@ func dispatch(inv invocation) error {
 		}
 		return serveMCP(inv)
 	case "plugin":
+		if len(rest) == 2 && rest[0] == "release" {
+			if err := inv.only(); err != nil {
+				return err
+			}
+			return pluginRelease(inv, rest[1])
+		}
 		if len(rest) != 2 || rest[0] != "write" {
-			return usageErr("usage: sessionkeep plugin write DIR [--with-mcp]")
+			return usageErr("usage: sessionkeep plugin write DIR [--with-mcp] | plugin release DIR")
 		}
 		if err := inv.only("with-mcp"); err != nil {
 			return err
@@ -1743,6 +1751,23 @@ func pluginWrite(inv invocation, dir string) error {
 	}
 	text := fmt.Sprintf("plugin written to %s\nhooks call: %s\nto try it for one session: claude --plugin-dir \"%s\"\nno Claude Code setting was changed\n", abs, exe, abs)
 	return inv.emit(map[string]string{"plugin_dir": abs, "binary": exe}, text)
+}
+
+// pluginRelease writes the plugin as shipped in the plugin repository (D144): every path is
+// ${CLAUDE_PLUGIN_ROOT}/bin/sessionkeep, so nothing in it depends on this computer. The release
+// script adds the programs to bin/.
+func pluginRelease(inv invocation, dir string) error {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return usageErr("cannot resolve path %q: %v", dir, err)
+	}
+	if err := plugin.WriteShipped(abs, buildinfo.Get().Version); err != nil {
+		if errors.Is(err, plugin.ErrNotOurs) {
+			return failErr("not_a_sessionkeep_plugin_dir", "%v; choose an empty or new directory", err)
+		}
+		return err
+	}
+	return inv.emit(map[string]string{"plugin_dir": abs}, fmt.Sprintf("shipped plugin written to %s\n", abs))
 }
 
 // ingestCmd drains the spool into the database once. With no engine running this is how captured

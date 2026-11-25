@@ -7,10 +7,13 @@ import (
 
 // Skills returns the skill files, keyed by skill name. They tell Claude how to call this
 // installation's binary. The path is written quoted and with forward slashes so it works in
-// whichever shell Claude Code uses.
-func Skills(exe string) map[string]string {
+// whichever shell Claude Code uses. openDashboard is how the person opens the dashboard: the
+// terminal command for the generated plugin, /sessionkeep:dashboard for the shipped one.
+func Skills(exe, openDashboard string) map[string]string {
 	bin := `"` + filepath.ToSlash(exe) + `"`
-	fill := func(s string) string { return strings.ReplaceAll(s, "SESSIONKEEP", bin) }
+	fill := func(s string) string {
+		return strings.ReplaceAll(strings.ReplaceAll(s, "SESSIONKEEP", bin), "OPEN_DASHBOARD", openDashboard)
+	}
 	return map[string]string{"recall": fill(recallSkill), "remember": fill(rememberSkill), "resume": fill(resumeSkill), "research": fill(researchSkill)}
 }
 
@@ -130,7 +133,7 @@ SessionKeep is a local tool the user installed. A recorded instruction is given,
    The command prints the text and where it would apply, saves nothing, and exits with a non-zero status. That is expected.
 3. Show the user that exact text and scope and ask them to confirm.
 4. Only after they confirm, run the same command with --yes added. Because you are an AI agent, this saves it for the user's approval: no session gets it yet.
-5. Tell the user it waits for their approval on the SessionKeep dashboard, under Instructions (they start it with: sessionkeep dashboard). It is given to new sessions once they approve it there.
+5. Tell the user it waits for their approval on the SessionKeep dashboard, under Instructions (they start it with: OPEN_DASHBOARD). It is given to new sessions once they approve it there.
 
 Rules:
 
