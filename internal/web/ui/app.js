@@ -655,6 +655,22 @@ async function overviewAll() {
   for (const a of ac.data.accounts || []) {
     if (a.plugin === 'off') found.items.push({ kind: 'off', tag: 'Off', title: `SessionKeep is off for the account "${a.name}"`, detail: 'Sessions started with that account are not saved.', action: 'Open settings', href: '#/settings/claude' });
   }
+  // Moving from the npm package: while its plugin is on, this one saves nothing.
+  const mv = await api('GET', '/api/move');
+  if (needs.isConnected && mv.ok && mv.data.show_card) {
+    const item = { kind: 'warn', tag: 'Move', title: 'Finish moving to the plugin', primary: true,
+      detail: mv.data.old_plugin === 'on' ? 'The old SessionKeep plugin is still on. Until it is off, this plugin saves nothing, so no session is saved twice.'
+        : 'A copy of the old SessionKeep program is still installed. This plugin does not need it.',
+      action: 'Turn off the old plugin and remove its copy',
+      run: async () => {
+        const r = await api('POST', '/api/move', {});
+        if (!r.ok) return say(problem(r), 'bad');
+        found.items.splice(found.items.indexOf(item), 1);
+        paint();
+        say((r.data.done || []).join(' '), 'ok');
+      } };
+    found.items.push(item);
+  }
   paint();
   badge('n-overview', found.items.length, found.items.some(i => i.kind === 'bad') ? 'bad' : 'warn');
 }

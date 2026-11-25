@@ -31,6 +31,10 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/doctor", func(w http.ResponseWriter, r *http.Request) { s.command(w, "doctor") })
 	mux.HandleFunc("POST /api/ingest", func(w http.ResponseWriter, r *http.Request) { s.command(w, "ingest") })
 
+	// Moving from the npm package to the Claude Code plugin.
+	mux.HandleFunc("GET /api/move", func(w http.ResponseWriter, r *http.Request) { s.command(w, "move", "status") })
+	mux.HandleFunc("POST /api/move", func(w http.ResponseWriter, r *http.Request) { s.command(w, "move", "finish") })
+
 	// Onboarding: what happens in unregistered folders, exclusions, projects.
 	mux.HandleFunc("GET /api/settings", func(w http.ResponseWriter, r *http.Request) { s.command(w, "setup") })
 	mux.HandleFunc("POST /api/settings/auto-add", func(w http.ResponseWriter, r *http.Request) {

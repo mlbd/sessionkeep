@@ -114,6 +114,9 @@ Usage:
   sessionkeep uninstall [--purge-data] [--yes]
                                    Remove what install created; your data is kept unless you
                                    ask for it to be deleted too
+  sessionkeep move status|finish   Moving from the npm package to the Claude Code plugin: status
+                                   shows what is left; finish turns the old plugin off with
+                                   Claude Code's own command and removes the old copy
   sessionkeep autostart enable|disable|status
                                    Optional: store waiting events once when you log on
   sessionkeep history import [--yes]   Bring in earlier Claude Code sessions of your projects
@@ -473,6 +476,8 @@ func dispatch(inv invocation) error {
 		return exclude(inv, rest)
 	case "project":
 		return projectCmd(inv, rest)
+	case "move":
+		return moveCmd(inv, rest)
 	}
 	return usageErr("unknown command %q; run `sessionkeep help`", cmd)
 }

@@ -84,6 +84,10 @@ func agentGate(inv invocation) error {
 		if at(1) == "recall" && at(3) == project.RecallAutomatic {
 			what = "Letting earlier sessions reach Claude unasked"
 		}
+	case "move":
+		if at(1) == "finish" {
+			what = "Turning off the old plugin and removing its copy"
+		}
 	case "uninstall":
 		if yes && inv.flags["purge-data"] != "" {
 			what = "Deleting all SessionKeep data"
