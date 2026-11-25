@@ -491,6 +491,12 @@ func hook(args []string, stdin io.Reader, stdout io.Writer, getenv func(string) 
 				done <- capture.Result{}
 			}
 		}()
+		// The plugin as shipped stands aside while the npm package's plugin is on: that one is
+		// capturing and recalling, and nothing may be saved twice (spec 4.8).
+		if buildinfo.Shipped() && oldPluginOn(getenv) {
+			done <- capture.Result{}
+			return
+		}
 		raw, err := io.ReadAll(io.LimitReader(stdin, 8<<20))
 		if err != nil {
 			done <- capture.Result{}
