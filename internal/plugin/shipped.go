@@ -20,7 +20,7 @@ const ShippedMarketplace = "sessionkeep"
 // Launcher is the POSIX sh script at bin/sessionkeep. It starts the program for this system with
 // exec, so the program replaces it. On Windows, hooks and the MCP server start sessionkeep.exe
 // directly; the launcher is what Claude's Bash (Git Bash prefers the extensionless file) runs, so
-// it hands over to sessionkeep.exe there. On a system without a program, a hook exits 0 so the
+// it hands over to sessionkeep.exe there (MINGW, MSYS and Cygwin, or Windows_NT under busybox-w32). On a system without a program, a hook exits 0 so the
 // session goes on, and anything else says so and exits 69 (EX_UNAVAILABLE).
 const Launcher = `#!/bin/sh
 # SessionKeep launcher: starts the program built for this system.
@@ -28,7 +28,7 @@ d=$(dirname "$0")
 s=$(uname -s 2>/dev/null)
 m=$(uname -m 2>/dev/null)
 case "$s" in
-MINGW*|MSYS*|CYGWIN*) exec "$d/sessionkeep.exe" "$@" ;;
+MINGW*|MSYS*|CYGWIN*|Windows_NT) exec "$d/sessionkeep.exe" "$@" ;;
 Darwin) os=darwin ;;
 Linux) os=linux ;;
 *) os= ;;

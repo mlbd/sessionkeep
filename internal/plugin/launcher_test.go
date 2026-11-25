@@ -40,7 +40,15 @@ func fakeUname(t *testing.T, system, machine string) []string {
 	if err := writeFile(filepath.Join(d, "uname"), body, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return append(os.Environ(), "PATH="+d+string(os.PathListSeparator)+os.Getenv("PATH"))
+	env := append(os.Environ(), "PATH="+d+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// busybox sh (w64devkit on Windows) runs its own uname applet and never looks on PATH, so
+	// the fake cannot be put in front of it there.
+	probe := exec.Command("sh", "-c", "uname -s")
+	probe.Env = env
+	if out, err := probe.Output(); err != nil || strings.TrimSpace(string(out)) != system {
+		t.Skipf("this sh does not look up uname on PATH (got %q), so a fake system cannot be given to it", out)
+	}
+	return env
 }
 
 func runLauncher(t *testing.T, dir string, env []string, args ...string) (stdout, stderr string, code int) {
@@ -84,6 +92,7 @@ func TestLauncherPicksEachSystem(t *testing.T) {
 		{"MINGW64_NT-10.0-19045", "x86_64", "sessionkeep.exe"},
 		{"MSYS_NT-10.0-19045", "x86_64", "sessionkeep.exe"},
 		{"CYGWIN_NT-10.0-19045", "x86_64", "sessionkeep.exe"},
+		{"Windows_NT", "x86_64", "sessionkeep.exe"}, // busybox-w32 sh
 	} {
 		out, errOut, code := runLauncher(t, dir, fakeUname(t, c.system, c.machine), "remember", "two words", "--scope", "project")
 		want := "ran " + c.want + " [remember] [two words] [--scope] [project]\n"
@@ -105,5 +114,18 @@ func TestLauncherOnAnUnknownSystem(t *testing.T) {
 		if code != 69 || out != "" || strings.TrimSpace(errOut) != want {
 			t.Errorf("%s %s as a command: exit %d, stdout %q, stderr %q; want 69 and %q", c.system, c.machine, code, out, errOut, want)
 		}
+	}
+}
+
+// On Windows, whichever sh runs the launcher (Git Bash's or busybox-w32's), the real uname must
+// lead to sessionkeep.exe: this is what Claude's Bash tool runs.
+func TestLauncherReachesTheWindowsProgramUnderThisSh(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows only")
+	}
+	dir := launcherPlugin(t)
+	out, errOut, code := runLauncher(t, dir, os.Environ(), "version")
+	if code != 0 || out != "ran sessionkeep.exe [version]\n" {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errOut)
 	}
 }
