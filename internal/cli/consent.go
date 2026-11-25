@@ -34,7 +34,7 @@ func (inv invocation) byAgent() bool {
 // personRequired refuses a lasting change asked for by an agent.
 func personRequired(what string) error {
 	return &cmdError{ExitNeedsConsent, "person_required", what + " needs the user's own approval, and this command was started by an AI agent or without a terminal, so nothing was changed. " +
-		"The user can do it on the dashboard (sessionkeep dashboard), or by running the same command in their own terminal."}
+		"The user can do it on the dashboard (" + openDashboard() + "), or by running the same command in their own terminal."}
 }
 
 // agentGate refuses, before anything runs, the commands that make a lasting change or move text

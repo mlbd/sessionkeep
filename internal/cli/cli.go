@@ -502,7 +502,7 @@ func hook(args []string, stdin io.Reader, stdout io.Writer, getenv func(string) 
 			return
 		}
 		st := state{paths: p}
-		done <- capture.Handle(capture.Request{HookEvent: args[0], Raw: raw, Paths: p, Env: st.env(getenv), Now: time.Now(), NewID: config.NewID})
+		done <- capture.Handle(capture.Request{HookEvent: args[0], Raw: raw, Paths: p, Env: st.env(getenv), Now: time.Now(), NewID: config.NewID, Shipped: buildinfo.Shipped()})
 	}()
 	select {
 	case res := <-done:
@@ -655,9 +655,15 @@ func setup(inv invocation) error {
 func describeMode(a config.AutoAdd) string {
 	switch a.Mode {
 	case config.ModeManual:
+		if buildinfo.Shipped() {
+			return "manual - nothing is saved until you add a project on the dashboard (" + openDashboard() + ")"
+		}
 		return "manual - nothing is saved until you run `sessionkeep project add`"
 	case config.ModeAuto:
 		return fmt.Sprintf("auto - registered automatically at level %q (except excluded folders)", a.Level)
+	}
+	if buildinfo.Shipped() {
+		return "ask - nothing is saved; you get a reminder to add the folder on the dashboard (" + openDashboard() + ")"
 	}
 	return "ask - nothing is saved; you get a reminder to run `sessionkeep project add`"
 }
@@ -1481,7 +1487,7 @@ func remember(inv invocation, rest []string) error {
 	}
 	if proposed {
 		return inv.emit(saved, fmt.Sprintf("SAVED FOR THE USER'S APPROVAL as instruction %.8s; it is not in use yet.\napplies to: %s\n"+
-			"Tell the user: it is given to sessions only after they approve it on the dashboard, under Instructions (start it with: sessionkeep dashboard).\n", saved.ID, where))
+			"Tell the user: it is given to sessions only after they approve it on the dashboard, under Instructions (start it with: %s).\n", saved.ID, where, openDashboard()))
 	}
 	return inv.emit(saved, fmt.Sprintf("recorded instruction %.8s (revision 1)\napplies to: %s\nit will be given to new sessions from now on\n", saved.ID, where))
 }
@@ -1530,7 +1536,14 @@ func resolveProject(ctx context.Context, inv invocation, st state, s *store.Stor
 			return p, nil
 		}
 	}
-	return store.Project{}, failErr("no_such_project", "%s is not inside a registered project; register it with `sessionkeep project add`, pass --project, or use --scope global", abs)
+	return store.Project{}, noSuchProject(abs)
+}
+
+func noSuchProject(abs string) error {
+	if buildinfo.Shipped() {
+		return failErr("no_such_project", "%s is not inside a registered project; %s, pass --project, or use --scope global", abs, registerFolder())
+	}
+	return failErr("no_such_project", "%s is not inside a registered project; register it with `sessionkeep project add`, pass --project, or use --scope global", abs)
 }
 
 func instructionCmd(inv invocation, rest []string) error {

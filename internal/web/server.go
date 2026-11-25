@@ -50,6 +50,8 @@ const (
 	bootstrapTTL   = 2 * time.Minute
 	sessionIdleTTL = 8 * time.Hour
 	maxBody        = 1 << 20
+	// openAgain names both ways to open the dashboard: the server cannot tell how SessionKeep was delivered.
+	openAgain = "(/sessionkeep:dashboard in Claude Code, or sessionkeep dashboard in a terminal)"
 )
 
 // Server is one dashboard instance. It serves exactly one browser session, created by opening
@@ -198,7 +200,7 @@ func (s *Server) Handler() http.Handler {
 			s.auth(w, r)
 		case strings.HasPrefix(r.URL.Path, "/api/"):
 			if !s.authorized(r) {
-				fail(w, http.StatusUnauthorized, "not_signed_in", "open the link printed by `sessionkeep dashboard` to sign this browser in")
+				fail(w, http.StatusUnauthorized, "not_signed_in", "open SessionKeep's dashboard again "+openAgain)
 				return
 			}
 			if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -246,7 +248,7 @@ func (s *Server) auth(w http.ResponseWriter, r *http.Request) {
 	session := s.session
 	s.mu.Unlock()
 	if !ok {
-		fail(w, http.StatusForbidden, "bad_link", "this sign-in link is wrong, already used or expired; run `sessionkeep dashboard` again")
+		fail(w, http.StatusForbidden, "bad_link", "this sign-in link is wrong, already used or expired; open SessionKeep's dashboard again "+openAgain)
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: session, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})

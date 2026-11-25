@@ -500,3 +500,22 @@ func TestStoredTimesSortAsTextInTimeOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestUnregisteredReminderInAPluginBuild(t *testing.T) {
+	start := payload(t, map[string]any{"source": "startup"})
+	for _, c := range []struct {
+		shipped bool
+		want    string
+	}{
+		{true, "SessionKeep: this folder is not registered, so nothing is being saved. To start remembering it, open /sessionkeep:dashboard in Claude Code and add it under Projects."},
+		{false, "SessionKeep: this folder is not registered, so nothing is being saved. To start remembering it, run: sessionkeep project add . --capture conversation"},
+	} {
+		r := newRig(t, "ask", "", nil)
+		res := Handle(Request{HookEvent: "SessionStart", Raw: start, Paths: r.paths, Shipped: c.shipped,
+			Env: project.Env{GOOS: "windows", Home: `C:\Users\<USER>`}, Now: time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC), NewID: func() string { return "e" }})
+		var out map[string]string
+		if err := json.Unmarshal(res.Stdout, &out); err != nil || out["systemMessage"] != c.want {
+			t.Errorf("shipped=%v: %q", c.shipped, res.Stdout)
+		}
+	}
+}

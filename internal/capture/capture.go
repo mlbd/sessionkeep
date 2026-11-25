@@ -122,6 +122,7 @@ type Request struct {
 	Env       project.Env
 	Now       time.Time
 	NewID     func() string
+	Shipped   bool // SessionKeep was shipped in the Claude Code plugin: reminders name /sessionkeep:dashboard
 }
 
 // Result reports what happened, for tests and diagnostics. Stdout is the only thing the host sees.
@@ -172,6 +173,9 @@ func Handle(req Request) (res Result) {
 			return Result{Action: d.Action}
 		}
 		msg := "SessionKeep: this folder is not registered, so nothing is being saved. To start remembering it, run: sessionkeep project add . --capture conversation"
+		if req.Shipped {
+			msg = "SessionKeep: this folder is not registered, so nothing is being saved. To start remembering it, open /sessionkeep:dashboard in Claude Code and add it under Projects."
+		}
 		if strings.HasPrefix(d.Reason, "folder is too broad") {
 			msg = "SessionKeep: " + d.Reason + ". Nothing is being saved here."
 		}
