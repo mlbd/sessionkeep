@@ -17,8 +17,36 @@ const RootExe = "${CLAUDE_PLUGIN_ROOT}/bin/sessionkeep"
 // It is not install.MarketplaceName, the old generated plugin's local marketplace.
 const ShippedMarketplace = "sessionkeep"
 
-// Launcher is the sh script at bin/sessionkeep. It starts the program for this system.
-const Launcher = ""
+// Launcher is the POSIX sh script at bin/sessionkeep. It starts the program for this system with
+// exec, so the program replaces it. On Windows, hooks and the MCP server start sessionkeep.exe
+// directly; the launcher is what Claude's Bash (Git Bash prefers the extensionless file) runs, so
+// it hands over to sessionkeep.exe there. On a system without a program, a hook exits 0 so the
+// session goes on, and anything else says so and exits 69 (EX_UNAVAILABLE).
+const Launcher = `#!/bin/sh
+# SessionKeep launcher: starts the program built for this system.
+d=$(dirname "$0")
+s=$(uname -s 2>/dev/null)
+m=$(uname -m 2>/dev/null)
+case "$s" in
+MINGW*|MSYS*|CYGWIN*) exec "$d/sessionkeep.exe" "$@" ;;
+Darwin) os=darwin ;;
+Linux) os=linux ;;
+*) os= ;;
+esac
+case "$m" in
+x86_64|amd64) arch=amd64 ;;
+arm64|aarch64) arch=arm64 ;;
+*) arch= ;;
+esac
+if [ -n "$os" ] && [ -n "$arch" ]; then
+	exec "$d/$os-$arch/sessionkeep" "$@"
+fi
+if [ "$1" = hook ]; then
+	exit 0
+fi
+echo "sessionkeep: this system ($s $m) is not supported" >&2
+exit 69
+`
 
 // ShippedManifest returns plugin.json for the plugin as shipped.
 func ShippedManifest(version string) map[string]any {
