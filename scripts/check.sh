@@ -61,6 +61,9 @@ else
   echo "NOT RUN: Node is not on PATH (it is needed only to build and test the npm package)"
 fi
 
+step "release scripts parse (the full plugin pack is too slow for this gate)"
+if bash -n scripts/plugin-pack.sh && bash -n scripts/npm-pack.sh; then echo ok; else echo "FAIL: a release script does not parse"; fail=1; fi
+
 step "build (CGO-free) and smoke"
 mkdir -p bin
 CGO_ENABLED=0 go build -trimpath -o bin/sessionkeep.exe ./cmd/sessionkeep && ./bin/sessionkeep.exe version && ./bin/sessionkeep.exe doctor || fail=1
