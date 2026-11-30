@@ -22,7 +22,11 @@ import (
 func TestMain(m *testing.M) {
 	if out := os.Getenv("SESSIONKEEP_FAKE_DETACHED"); out != "" && len(os.Args) > 1 && os.Args[1] == "detached-probe" {
 		time.Sleep(700 * time.Millisecond)
-		os.WriteFile(out, []byte("done"), 0o600)
+		report := "done"
+		if os.Getenv("SESSIONKEEP_FAKE_CONSOLE") != "" {
+			report = consoleReport()
+		}
+		os.WriteFile(out, []byte(report), 0o600)
 		os.Exit(0)
 	}
 	if mode := os.Getenv("SESSIONKEEP_FAKE_CLAUDE"); mode != "" && len(os.Args) > 1 && (os.Args[1] == "-p" || os.Args[1] == "plugin") {
