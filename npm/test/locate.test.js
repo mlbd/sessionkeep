@@ -38,7 +38,8 @@ test('the macOS and Linux programs are made executable before they are started',
 });
 
 test('the install folder matches the Go program', () => {
-  assert.strictEqual(installDir('win32', { LOCALAPPDATA: 'C:\\L' }), path.join('C:\\L', 'Programs', 'SessionKeep'));
+  // path.resolve gives a folder that is absolute on the computer running the test, as LOCALAPPDATA is on Windows.
+  assert.strictEqual(installDir('win32', { LOCALAPPDATA: path.resolve('/L') }), path.join(path.resolve('/L'), 'Programs', 'SessionKeep'));
   assert.strictEqual(installDir('win32', {}), null);
   assert.strictEqual(installDir('linux', { HOME: path.resolve('/h') }), path.join(path.resolve('/h'), '.local', 'lib', 'sessionkeep'));
   assert.strictEqual(installDir('darwin', { HOME: path.resolve('/h') }), path.join(path.resolve('/h'), 'Library', 'Application Support', 'SessionKeep', 'app'));

@@ -56,7 +56,7 @@ done
 
 step "npm wrapper tests"
 if command -v node >/dev/null 2>&1; then
-  if node --test npm/test/locate.test.js >/dev/null 2>&1; then echo ok; else echo "FAIL: node --test npm/test/locate.test.js"; fail=1; fi
+  if npm_out=$(node --test npm/test/locate.test.js 2>&1); then echo ok; else printf '%s\n' "$npm_out" | tail -40; echo "FAIL: node --test npm/test/locate.test.js"; fail=1; fi
 else
   echo "NOT RUN: Node is not on PATH (it is needed only to build and test the npm package)"
 fi
