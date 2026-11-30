@@ -41,9 +41,11 @@ SessionKeep is delivered as a Claude Code plugin from its own repository,
 One-time setup, by the owner:
 
 1. Create the public repository `mlbd/sessionkeep-plugin`, empty.
-2. Create a fine-grained personal access token with **Contents: read and write** on that one
-   repository and nothing else.
-3. Save it in `mlbd/sessionkeep` as the Actions secret `PLUGIN_REPO_TOKEN`.
+2. Make an SSH key pair with no passphrase (`ssh-keygen -t ed25519 -N "" -f deploy_key`). Add
+   `deploy_key.pub` to `mlbd/sessionkeep-plugin` as a deploy key **with write access**: it can
+   push to that one repository and nothing else.
+3. Save the private half in `mlbd/sessionkeep` as the Actions secret `PLUGIN_DEPLOY_KEY`
+   (`gh secret set PLUGIN_DEPLOY_KEY -R mlbd/sessionkeep < deploy_key`), then delete both files.
 
 Each release:
 
