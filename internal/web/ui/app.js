@@ -601,6 +601,9 @@ function needRow(a) {
 }
 
 async function overviewAll() {
+  // Asked for first and shown as soon as it answers: the other items wait for every project's
+  // research and for Claude Code, which can take half a minute.
+  const moving = api('GET', '/api/move');
   const [st, , ses, doc] = await Promise.all([api('GET', '/api/status'), loadProjects(), api('GET', '/api/sessions?all=1&limit=200'), api('GET', '/api/doctor')]);
   if (!st.ok) return say(problem(st), 'bad');
   if (!projects.length) { lede.textContent = 'Nothing is being saved yet.'; return view.append(noProjectsYet()); }
@@ -628,7 +631,35 @@ async function overviewAll() {
           el('span', { class: 'w' + (x.state === 'ended' ? '' : ' live'), text: x.state === 'ended' ? nice(x.started_at) : 'May still be running' })))))
           : el('p', { class: 'quiet small', text: 'No session has been saved yet.' })))));
 
-  const found = await attention(s);
+  // Items that do not wait for attention(): the move from the npm package.
+  const early = [];
+  let found = null;
+  const paint = () => {
+    const items = [...early, ...(found ? found.items : [])];
+    needsHead.textContent = items.length ? `Needs you (${items.length})` : 'Needs you';
+    const tail = found ? (items.length ? [] : [el('li', { class: 'quiet', text: 'Nothing needs you right now.' })]) : [el('li', {}, working('Looking for things that need you.'))];
+    needs.replaceChildren(...items.map(needRow), ...tail);
+    badge('n-overview', items.length, items.some(i => i.kind === 'bad') ? 'bad' : 'warn');
+  };
+  // Moving from the npm package: while its plugin is on, this one saves nothing.
+  moving.then(mv => {
+    if (!needs.isConnected || !mv.ok || !mv.data.show_card) return;
+    const item = { kind: 'warn', tag: 'Move', title: 'Finish moving to the plugin', primary: true,
+      detail: mv.data.old_plugin === 'on' ? 'The old SessionKeep plugin is still on. Until it is off, this plugin saves nothing, so no session is saved twice.'
+        : 'A copy of the old SessionKeep program is still installed. This plugin does not need it.',
+      action: 'Turn off the old plugin and remove its copy',
+      run: async () => {
+        const r = await api('POST', '/api/move', {});
+        if (!r.ok) return say(problem(r), 'bad');
+        early.splice(early.indexOf(item), 1);
+        paint();
+        say((r.data.done || []).join(' '), 'ok');
+      } };
+    early.push(item);
+    paint();
+  });
+
+  found = await attention(s);
   if (!cont.isConnected) return;
   // The session most likely to be picked up again: the newest one, with its project's last checkpoint.
   const latest = sessions[0], lp = latest && projects.find(p => p.id === latest.project_id);
@@ -644,10 +675,6 @@ async function overviewAll() {
         : el('p', { class: 'cont-none', text: 'No checkpoint in this project yet. Write one on its Pick up work page before you stop.' })),
     el('div', { class: 'cont-acts' }, el('a', { class: 'btn primary', href: projectHref(lp.id, 'resume'), text: 'Pick up work' }), el('a', { class: 'btn', href: projectHref(lp.id), text: `Open ${lp.name}` })));
   }
-  const paint = () => {
-    needsHead.textContent = found.items.length ? `Needs you (${found.items.length})` : 'Needs you';
-    needs.replaceChildren(...(found.items.length ? found.items.map(needRow) : [el('li', { class: 'quiet', text: 'Nothing needs you right now.' })]));
-  };
   paint();
   // Claude Code takes a moment to answer, so accounts are added after the rest.
   const ac = await api('GET', '/api/accounts/plugin');
@@ -655,24 +682,7 @@ async function overviewAll() {
   for (const a of ac.data.accounts || []) {
     if (a.plugin === 'off') found.items.push({ kind: 'off', tag: 'Off', title: `SessionKeep is off for the account "${a.name}"`, detail: 'Sessions started with that account are not saved.', action: 'Open settings', href: '#/settings/claude' });
   }
-  // Moving from the npm package: while its plugin is on, this one saves nothing.
-  const mv = await api('GET', '/api/move');
-  if (needs.isConnected && mv.ok && mv.data.show_card) {
-    const item = { kind: 'warn', tag: 'Move', title: 'Finish moving to the plugin', primary: true,
-      detail: mv.data.old_plugin === 'on' ? 'The old SessionKeep plugin is still on. Until it is off, this plugin saves nothing, so no session is saved twice.'
-        : 'A copy of the old SessionKeep program is still installed. This plugin does not need it.',
-      action: 'Turn off the old plugin and remove its copy',
-      run: async () => {
-        const r = await api('POST', '/api/move', {});
-        if (!r.ok) return say(problem(r), 'bad');
-        found.items.splice(found.items.indexOf(item), 1);
-        paint();
-        say((r.data.done || []).join(' '), 'ok');
-      } };
-    found.items.push(item);
-  }
   paint();
-  badge('n-overview', found.items.length, found.items.some(i => i.kind === 'bad') ? 'bad' : 'warn');
 }
 
 // ---- Overview (one project) -----------------------------------------------------------------
