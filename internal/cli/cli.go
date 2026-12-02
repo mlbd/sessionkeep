@@ -235,7 +235,7 @@ func execute(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv fu
 		}
 		return ExitOK
 	}
-	inv, err := parse(args, "auto-add", "level", "capture", "name", "scope", "project", "reason", "who", "since", "until", "limit", "offset", "cursor", "from", "model", "daily-limit", "subject", "category", "applies-to", "url", "quote", "find", "supersedes", "endpoint", "bucket", "region", "storage")
+	inv, err := parse(args, "auto-add", "level", "capture", "name", "scope", "project", "reason", "who", "since", "until", "limit", "offset", "cursor", "from", "model", "daily-limit", "subject", "category", "applies-to", "url", "quote", "find", "supersedes", "endpoint", "bucket", "region", "storage", "format")
 	if err == nil {
 		inv.stdin, inv.stdout, inv.getenv, inv.person = stdin, stdout, getenv, person
 		if err = agentGate(inv); err == nil {
@@ -286,7 +286,7 @@ func parse(args []string, valueFlags ...string) (inv invocation, err error) {
 			continue
 		}
 		name, val, hasVal := strings.Cut(a[2:], "=")
-		if (name == "yes" || name == "all" || name == "all-projects" || name == "exact" || name == "with-mcp" || name == "enable-plugin" || name == "dry-run" || name == "purge-data" || name == "manual" || name == "detached" || name == "due" || name == "with-sessions" || name == "no-sessions" || name == "secrets-stdin" || name == "background-serve") && !hasVal { // switches that take no value
+		if (name == "yes" || name == "all" || name == "all-projects" || name == "exact" || name == "with-mcp" || name == "enable-plugin" || name == "dry-run" || name == "purge-data" || name == "manual" || name == "detached" || name == "due" || name == "with-sessions" || name == "no-sessions" || name == "with-keys" || name == "secrets-stdin" || name == "background-serve") && !hasVal { // switches that take no value
 			inv.flags[name] = "true"
 			continue
 		}
@@ -514,7 +514,7 @@ func hook(args []string, stdin io.Reader, stdout io.Writer, getenv func(string) 
 			return
 		}
 		st := state{paths: p}
-		done <- capture.Handle(capture.Request{HookEvent: args[0], Raw: raw, Paths: p, Env: st.env(getenv), Now: time.Now(), NewID: config.NewID, Shipped: buildinfo.Shipped()})
+		done <- capture.Handle(capture.Request{HookEvent: args[0], Raw: raw, Paths: p, Env: st.env(getenv), Now: eventNow(), NewID: config.NewID, Shipped: buildinfo.Shipped()})
 	}()
 	select {
 	case res := <-done:

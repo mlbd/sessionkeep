@@ -121,8 +121,30 @@ const dotword = (kind, text) => el('span', { class: 'dotword ' + kind, text });
 const btn = (text, cls, onclick, label) => el('button', { type: 'button', class: cls || 'btn', text: text, onclick, 'aria-label': label });
 const card = (heading, ...children) => el('section', { class: 'card' }, heading ? el('h2', { text: heading }) : null, children);
 
-function field(label, control, hint) {
-  return el('label', {}, label, control, hint ? el('span', { class: 'hint', text: hint }) : null);
+// A labelled field with an optional hint below it. With `tip` (a list of lines), a "?" beside
+// the label says where the value comes from: it shows while the pointer is on it, and a click,
+// Enter or Space keeps it open until it is pressed again, Escape or focus moves away.
+function field(label, control, hint, tip) {
+  if (!tip) return el('label', {}, label, control, hint ? el('span', { class: 'hint', text: hint }) : null);
+  control.setAttribute('aria-label', label); // the tip's text must not become the field's name
+  return el('label', { class: 'withtip' }, el('span', { class: 'labelrow' }, label, tipFor(label, control, tip)), control, hint ? el('span', { class: 'hint', text: hint }) : null);
+}
+
+function tipFor(label, control, lines) {
+  const id = control.id + '-tip';
+  const box = el('span', { class: 'tipbox', role: 'tooltip', id }, lines.map(t => el('span', { text: t })));
+  const tip = el('span', { class: 'tip', tabindex: '0', role: 'button', 'aria-label': `Where the ${label} comes from`, 'aria-expanded': 'false', 'aria-controls': id }, '?', box);
+  let open = false;
+  const set = v => { open = v; tip.classList.toggle('open', v); tip.setAttribute('aria-expanded', String(v)); };
+  // Inside a label a click would otherwise move focus to the field.
+  tip.addEventListener('click', e => { e.preventDefault(); set(!open); });
+  tip.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); set(!open); }
+    else if (e.key === 'Escape' && open) { e.preventDefault(); e.stopPropagation(); set(false); }
+  });
+  tip.addEventListener('blur', () => set(false));
+  control.setAttribute('aria-describedby', id);
+  return tip;
 }
 
 function select(id, options, value) {
@@ -301,35 +323,241 @@ function bucketFields(prefix, s) {
     from: el('input', { type: 'text', id: prefix + '-from', autocomplete: 'off', value: s.as || '' }),
   };
   f.nodes = [
-    field('Storage address', f.endpoint, 'Cloudflare shows it when you create the R2 API token. It ends in r2.cloudflarestorage.com.'),
-    field('Bucket name', f.bucket),
-    field('Access Key ID', f.access),
-    field('Secret Access Key', f.secret, 'Both keys are kept protected on this computer and are never shown again.'),
-    field('Your name', f.from, 'How colleagues see who sent something.'),
+    field('Storage address', f.endpoint, 'Cloudflare shows it when you create the R2 API token. It ends in r2.cloudflarestorage.com.', [
+      'From Cloudflare. In R2, open Manage API tokens and create an API token. The page that follows lists the endpoints for S3 clients: copy the Default one.',
+      'It looks like https://<account ID>.r2.cloudflarestorage.com. Leave out anything after .com, such as the bucket name that the bucket’s own Settings page adds.',
+      'Another S3-compatible service: its S3 endpoint address, starting with https://.',
+    ]),
+    field('Bucket name', f.bucket, null, [
+      'From Cloudflare. In R2, the bucket’s name as it appears in the list of buckets, exactly as written.',
+      'Create the bucket in Cloudflare first: SessionKeep does not create it.',
+      'If the API token is limited to certain buckets, this bucket must be one of them.',
+    ]),
+    field('Access Key ID', f.access, null, [
+      'From Cloudflare, on the page shown right after you create the R2 API token, under the credentials for S3 clients. The Secret Access Key is on the same page.',
+      'Give the token the permission Object Read & Write, and limit it to this bucket if you like. SessionKeep only lists, reads and adds files there.',
+      'It is 32 letters and digits.',
+    ]),
+    field('Secret Access Key', f.secret, 'Both keys are kept protected on this computer and are never shown again.', [
+      'From Cloudflare, on the same page as the Access Key ID, just below it.',
+      'Cloudflare shows it only once. If it is lost, create a new R2 API token, use its two keys here, then delete the old token.',
+      'It is 64 letters and digits.',
+    ]),
+    field('Your name', f.from, 'How colleagues see who sent something.', [
+      'Not from Cloudflare: type any name you like.',
+      'It is shown next to what you send, so colleagues know who it came from.',
+    ]),
   ];
   f.values = () => ({ endpoint: f.endpoint.value.trim(), bucket: f.bucket.value.trim(), from: f.from.value.trim(), access_key: f.access.value, secret_key: f.secret.value });
   return f;
 }
 
-// A storage saved once: the personal one or the shared one.
-function cloudStorage(slot = 'personal', then) {
-  const s = team.storages[slot] || {};
+// What the connection check found, as a card: every step it took and, when one failed, what most
+// likely is wrong. An answer without a check (a field in the wrong form) is shown as a failure.
+const CHECK_STEPS = { address: 'The address is in the right form', list: 'Listed the bucket', write: 'Wrote a small test file', read: 'Read it back', remove: 'Removed the test file' };
+function checkCard(r) {
+  const c = r.data && r.data.check;
+  if (!c) return el('section', { class: 'checkcard bad', role: 'alert' }, el('strong', { text: 'Not checked' }), el('p', { text: problem(r) }));
+  const steps = el('ul', { class: 'checksteps' }, c.steps.map(x => el('li', { class: x.ok ? 'ok' : 'bad', text: CHECK_STEPS[x.step] || x.step })));
+  if (c.ok) {
+    return el('section', { class: 'checkcard ok', role: 'status' },
+      el('strong', { text: 'Connected' }),
+      el('p', { text: `The bucket ${c.bucket} answered with these keys.` }),
+      steps,
+      c.warning ? el('p', { class: 'small', text: c.warning }) : null);
+  }
+  return el('section', { class: 'checkcard bad', role: 'alert' },
+    el('strong', { text: 'Connection failed' }),
+    el('p', { text: c.summary }),
+    steps,
+    c.reasons && c.reasons.length ? [el('p', { class: 'small', text: 'Most likely:' }), el('ul', { class: 'reasons' }, c.reasons.map(t => el('li', { text: t })))] : null,
+    c.detail ? el('p', { class: 'small quiet' }, 'The storage’s answer: ', el('code', { text: c.detail })) : null);
+}
+
+// After a storage is saved: the check that passed, and what saving did.
+function storageSaved(r, slot, then) {
+  const name = STORAGES[slot].title.toLowerCase();
+  openDialog('Connected and saved', [
+    checkCard(r),
+    el('p', { text: `The bucket ${r.data.bucket} is saved as your ${name}. No project was sent.` }),
+  ], [btn('Done', 'btn primary', () => { dialog.close(); return then ? then() : reload(); })]);
+}
+
+// A storage saved once: the personal one or the shared one. `prefill` fills the address and
+// bucket, as an export without keys gives them. Test connection checks without saving; Save runs
+// the same check and saves only when it passes.
+function cloudStorage(slot = 'personal', then, prefill) {
+  const s = { ...(team.storages[slot] || {}), ...(prefill || {}) };
   const info = STORAGES[slot];
   const f = bucketFields('cs', s);
-  const wrong = alertLine();
+  const result = el('div', { class: 'checkslot', 'aria-live': 'polite' });
+  const show = node => result.replaceChildren(node || '');
   openDialog(s.saved ? `Change the ${info.title.toLowerCase()}` : `Set up the ${info.title.toLowerCase()}`, [
     el('p', { class: 'quiet small', text: `${info.what} A storage bucket in Cloudflare R2 or another S3-compatible service. Only projects you turn sharing on for are ever sent there, and they are encrypted first.` }),
+    el('p', { class: 'small' }, 'Have a setup code or file from a colleague? ', btn('Import it', 'link', () => importStorage(slot, then))),
     ...f.nodes,
-    wrong,
+    result,
   ], [
     btn('Cancel', 'btn', () => dialog.close()),
+    btn('Test connection', 'btn', async () => {
+      const v = f.values();
+      // With nothing typed, a saved storage is checked as it is saved.
+      const typed = v.access_key || v.secret_key || !s.saved || v.endpoint !== (team.storages[slot] || {}).endpoint || v.bucket !== (team.storages[slot] || {}).bucket;
+      show(working('Checking the connection: list, write, read back, remove.'));
+      const r = await api('POST', '/api/team/storage/check', typed ? { storage: slot, endpoint: v.endpoint, bucket: v.bucket, access_key: v.access_key, secret_key: v.secret_key } : { storage: slot });
+      show(checkCard(r));
+    }),
     btn('Save storage', 'btn primary', async () => {
+      show(working('Checking the connection before saving.'));
       const r = await api('POST', '/api/team/storage', { storage: slot, ...f.values() });
-      if (!r.ok) { wrong.textContent = problem(r); return; }
+      if (!r.ok) return show(checkCard(r));
       await loadTeam();
-      dialog.close();
-      say(`The bucket answered and the ${info.title.toLowerCase()} is saved. Nothing was sent.`, 'ok');
-      return then ? then() : reload();
+      storageSaved(r, slot, then);
+    }),
+  ]);
+}
+
+// The connection check of a saved storage, from its card in Settings.
+async function testStorage(slot, box) {
+  box.replaceChildren(working('Checking the connection: list, write, read back, remove.'));
+  const r = await api('POST', '/api/team/storage/check', { storage: slot });
+  box.replaceChildren(checkCard(r));
+}
+
+// Reads the address, bucket and whether keys are inside, from a setup code or an exported file,
+// only to show them before importing. The server reads the export again and decides.
+function peekExport(text) {
+  text = (text || '').trim();
+  if (!text) return null;
+  try {
+    let raw = text;
+    if (text.startsWith(EXPORT_PREFIX)) {
+      const b = text.slice(EXPORT_PREFIX.length).replace(/-/g, '+').replace(/_/g, '/');
+      raw = atob(b + '='.repeat((4 - b.length % 4) % 4));
+    }
+    const e = JSON.parse(raw);
+    if (e.kind !== 'sessionkeep-storage') return { bad: true };
+    return { endpoint: e.endpoint, bucket: e.bucket, locked: !!e.keys };
+  } catch (err) { return { bad: true }; }
+}
+const EXPORT_PREFIX = 'sessionkeep-storage:v1:';
+
+// An export for a colleague: the address and bucket, and the keys only when chosen and then
+// locked with a passphrase. It comes as a setup code to paste or as a file.
+function exportStorage(slot) {
+  const s = team.storages[slot] || {};
+  const info = STORAGES[slot];
+  const what = choice('ex-keys', 'What to include', [
+    ['open', 'Address and bucket only', 'Nothing secret is in it. Your colleague adds keys of their own (Cloudflare can make a token for each person).'],
+    ['keys', 'Also the keys, locked with a passphrase', 'Your colleague connects straight away with the passphrase. Anyone who has both the export and the passphrase can read and write this bucket.'],
+  ], 'open');
+  const form = choice('ex-form', 'How to give it', [
+    ['code', 'Setup code', 'One line to copy and paste into a chat or an email.'],
+    ['file', 'File', `A .json file to send or put on a shared drive.`],
+  ], 'code');
+  const pass = el('input', { type: 'password', id: 'ex-pass', autocomplete: 'new-password' });
+  const again = el('input', { type: 'password', id: 'ex-pass2', autocomplete: 'new-password' });
+  const passBox = el('div', { class: 'subfields' },
+    field('Passphrase', pass, `At least ${team.min_passphrase || 8} characters. Make one up; your colleague types it when importing.`),
+    field('The passphrase again', again));
+  const paint = () => { passBox.hidden = what.value() !== 'keys'; };
+  what.addEventListener('change', paint);
+  paint();
+  const wrong = alertLine();
+  const out = el('div', { class: 'checkslot' });
+  openDialog(`Export the ${info.title.toLowerCase()}`, [
+    el('p', { class: 'quiet small', text: `The bucket ${s.bucket} at ${(s.endpoint || '').replace(/^https?:\/\//, '')}. Your name is not included: each person types their own.` }),
+    what, passBox, form, wrong, out,
+  ], [
+    btn('Close', 'btn', () => dialog.close()),
+    btn('Make export', 'btn primary', async () => {
+      wrong.textContent = '';
+      out.replaceChildren();
+      const withKeys = what.value() === 'keys';
+      if (withKeys && pass.value !== again.value) { wrong.textContent = 'The two passphrases differ.'; return; }
+      const r = await api('POST', '/api/team/storage/export', { storage: slot, with_keys: withKeys, passphrase: withKeys ? pass.value : '' });
+      if (!r.ok) { wrong.textContent = problem(r); return; }
+      const note = el('p', { class: 'small quiet', text: withKeys ? 'Send the passphrase another way than the export, for example by phone or in person. The export stops working when the keys change in Cloudflare.' : 'Your colleague imports it in Settings, Cloud storage, then types their own keys.' });
+      if (form.value() === 'file') {
+        const save = () => {
+          const a = el('a', { href: 'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(r.data.file, null, 2) + '\n'), download: r.data.filename });
+          document.body.append(a); a.click(); a.remove();
+        };
+        save();
+        out.replaceChildren(el('p', { class: 'small', text: `Saved as ${r.data.filename} in your downloads.` }), btn('Download again', 'btn', save), note);
+      } else {
+        const box = el('textarea', { class: 'code', readonly: true, rows: '4' });
+        box.setAttribute('aria-label', 'Setup code');
+        box.value = r.data.code;
+        const copy = btn('Copy', 'btn', async () => {
+          try { await navigator.clipboard.writeText(box.value); copy.textContent = 'Copied'; }
+          catch (err) { box.select(); copy.textContent = 'Press Ctrl+C to copy'; }
+        });
+        out.replaceChildren(box, el('div', { class: 'row' }, copy), note);
+        box.focus(); box.select();
+      }
+    }),
+  ]);
+}
+
+// A storage from a colleague's setup code or file. With locked keys it is checked and saved in
+// one step; without keys, the setup form opens with the address and bucket filled in.
+function importStorage(slot = 'personal', then) {
+  const text = el('textarea', { id: 'im-text', class: 'code', rows: '4', autocomplete: 'off', spellcheck: 'false' });
+  const file = el('input', { type: 'file', id: 'im-file', accept: '.json,application/json,text/plain' });
+  const pass = el('input', { type: 'password', id: 'im-pass', autocomplete: 'off' });
+  const from = el('input', { type: 'text', id: 'im-from', autocomplete: 'off', value: (team.storages.personal || {}).as || (team.storages.shared || {}).as || '' });
+  const where = choice('im-store', 'Save it as', [
+    ['personal', 'Personal storage', team.storages.personal.set ? `Replaces your personal storage, the bucket ${team.storages.personal.bucket}.` : STORAGES.personal.what],
+    ['shared', 'Shared storage', team.storages.shared.set ? `Replaces your shared storage, the bucket ${team.storages.shared.bucket}.` : STORAGES.shared.what],
+  ], slot);
+  const peek = el('p', { class: 'small', 'aria-live': 'polite' });
+  const passBox = el('div', {}, field('Passphrase', pass, 'The one the person who made the export chose. They should give it to you separately.'));
+  const nameBox = el('div', {}, field('Your name', from, 'How colleagues see who sent something.'));
+  const result = el('div', { class: 'checkslot', 'aria-live': 'polite' });
+  const wrong = alertLine();
+  const paint = () => {
+    const e = peekExport(text.value);
+    passBox.hidden = nameBox.hidden = !(e && e.locked);
+    if (!e) return peek.replaceChildren();
+    if (e.bad) return peek.replaceChildren(el('span', { class: 'oops', text: 'This is not a SessionKeep storage export.' }));
+    peek.replaceChildren(`The bucket ${e.bucket} at ${(e.endpoint || '').replace(/^https?:\/\//, '')}. `,
+      el('strong', { text: e.locked ? 'Keys included, locked with a passphrase.' : 'No keys: you add your own next.' }));
+  };
+  text.addEventListener('input', paint);
+  file.addEventListener('change', async () => {
+    const f = file.files && file.files[0];
+    if (!f) return;
+    if (f.size > 16384) { wrong.textContent = 'That file is too large to be a storage export.'; return; }
+    text.value = (await f.text()).trim();
+    paint();
+  });
+  paint();
+  openDialog('Import a cloud storage', [
+    el('p', { class: 'quiet small', text: 'Paste the setup code a colleague gave you, or choose the file they exported. The connection is checked before anything is saved.' }),
+    field('Setup code or file contents', text, null, [
+      'A setup code is one line that starts with ' + EXPORT_PREFIX,
+      'An exported file is a .json file; choosing it below fills this box.',
+      'Both are made in Settings, Cloud storage, Export, on the computer where the storage is set up.',
+    ]),
+    field('Or choose a file', file),
+    peek, where, passBox, nameBox, wrong, result,
+  ], [
+    btn('Cancel', 'btn', () => dialog.close()),
+    btn('Check and save', 'btn primary', async () => {
+      wrong.textContent = '';
+      result.replaceChildren();
+      const e = peekExport(text.value);
+      if (!e) { wrong.textContent = 'Paste a setup code or choose a file first.'; return; }
+      const target = where.value();
+      if (e.locked) result.replaceChildren(working('Unlocking the keys and checking the connection.'));
+      const r = await api('POST', '/api/team/storage/import', { storage: target, text: text.value, passphrase: pass.value, from: from.value.trim() });
+      if (r.ok && r.data.needs_keys) return cloudStorage(target, then, { endpoint: r.data.endpoint, bucket: r.data.bucket });
+      if (r.ok) { await loadTeam(); return storageSaved(r, target, then); }
+      if (r.data && r.data.check) return result.replaceChildren(checkCard(r));
+      result.replaceChildren();
+      wrong.textContent = problem(r);
+      if (r.error && /passphrase/.test(r.error.code)) pass.focus();
     }),
   ]);
 }
@@ -1498,6 +1726,7 @@ async function settingsCloud(box) {
     const info = STORAGES[slot];
     const row = (label, value, mono) => el('div', { class: 'kv' }, el('span', { class: 'quiet', text: label }), el('span', { class: mono ? 'mono' : '', text: value }));
     const host = (s.endpoint || '').replace(/^[a-z]+:\/\//i, '').replace(/\/+$/, '');
+    const checked = el('div', { class: 'checkslot', 'aria-live': 'polite' });
     return el('section', { class: 'card storagecard' },
       el('div', { class: 'between' }, el('h2', { text: info.title }), s.set ? chip('ok', 'Set up') : chip('', 'Not set up')),
       el('p', { class: 'quiet small', text: info.what }),
@@ -1507,12 +1736,17 @@ async function settingsCloud(box) {
         row('Used by', plural(used(slot), 'project', 'projects')),
         s.as ? row('Colleagues see you as', s.as) : null) : null,
       s.set && !s.saved ? el('p', { class: 'quiet small', text: 'Found in a project you shared earlier, and used from there. Change saves it here with its own keys.' }) : null,
+      checked,
       el('div', { class: 'row' }, btn(s.set ? 'Change' : 'Set up', s.set ? 'btn' : 'btn primary', () => cloudStorage(slot), `${s.set ? 'Change' : 'Set up'} the ${info.title.toLowerCase()}`),
+        s.set ? btn('Test connection', 'btn', () => testStorage(slot, checked), `Test the connection of the ${info.title.toLowerCase()}`) : null,
+        s.set ? btn('Export', 'btn', () => exportStorage(slot), `Export the ${info.title.toLowerCase()} for a colleague`) : null,
         s.saved ? btn('Forget', 'btn', () => forgetStorage(slot), `Forget the ${info.title.toLowerCase()}`) : null));
   };
-  box.append(el('p', { class: 'quiet small', text: 'Projects stay on this computer unless you turn sharing on for them, one by one, on each project’s Sharing page. A shared project goes to your personal storage unless you choose the shared storage or a bucket of its own; it is sent, encrypted, only when you press Sync now.' }),
+  // The browser's append writes "null" for a null; only el() leaves it out.
+  box.append(...[el('p', { class: 'quiet small', text: 'Projects stay on this computer unless you turn sharing on for them, one by one, on each project’s Sharing page. A shared project goes to your personal storage unless you choose the shared storage or a bucket of its own; it is sent, encrypted, only when you press Sync now.' }),
+    el('div', { class: 'row' }, btn('Import a setup code or file', 'btn', () => importStorage('personal', reload))),
     el('div', { class: 'pair' }, storageCard('personal'), storageCard('shared')),
-    own ? el('p', { class: 'quiet small', text: `${plural(own, 'project uses', 'projects use')} a bucket of its own; it is kept with that project, not here.` }) : null);
+    own ? el('p', { class: 'quiet small', text: `${plural(own, 'project uses', 'projects use')} a bucket of its own; it is kept with that project, not here.` }) : null].filter(Boolean));
 }
 
 // Whether SessionKeep may fetch a page to check a fact. Turning it on is a choice about the

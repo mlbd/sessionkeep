@@ -206,6 +206,16 @@ func (c *Client) Put(ctx context.Context, key string, body []byte) error {
 	return resp.Body.Close()
 }
 
+// Delete removes the object at key. Only the connection check uses it, for its own test file.
+func (c *Client) Delete(ctx context.Context, key string) error {
+	resp, err := c.do(ctx, http.MethodDelete, key, nil, nil, nil)
+	if err != nil {
+		return err
+	}
+	io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+	return resp.Body.Close()
+}
+
 // Get returns the object at key, refusing one larger than max bytes.
 func (c *Client) Get(ctx context.Context, key string, max int64) ([]byte, error) {
 	resp, err := c.do(ctx, http.MethodGet, key, nil, nil, nil)

@@ -407,6 +407,69 @@ func (s *Server) routes(mux *http.ServeMux) {
 		secrets, _ := json.Marshal(map[string]string{"access_key": in.AccessKey, "secret_key": in.SecretKey})
 		s.commandIn(w, secrets, "team", "storage", "--secrets-stdin", flag("storage", slot), flag("endpoint", in.Endpoint), flag("bucket", in.Bucket), flag("from", in.From))
 	})
+	// The connection check: the saved storage when no address is given, otherwise the address,
+	// bucket and keys typed into the page, which are not saved.
+	mux.HandleFunc("POST /api/team/storage/check", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Storage   string `json:"storage"`
+			Endpoint  string `json:"endpoint"`
+			Bucket    string `json:"bucket"`
+			AccessKey string `json:"access_key"`
+			SecretKey string `json:"secret_key"`
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		slot := in.Storage
+		if slot == "" {
+			slot = "personal"
+		}
+		if in.Endpoint == "" && in.Bucket == "" {
+			s.command(w, "team", "storage-check", flag("storage", slot))
+			return
+		}
+		secrets, _ := json.Marshal(map[string]string{"access_key": in.AccessKey, "secret_key": in.SecretKey})
+		s.commandIn(w, secrets, "team", "storage-check", "--secrets-stdin", flag("storage", slot), flag("endpoint", in.Endpoint), flag("bucket", in.Bucket))
+	})
+	// An export for a colleague. With keys, they come back only locked with the passphrase the
+	// person typed (D145); no endpoint returns a key in the clear.
+	mux.HandleFunc("POST /api/team/storage/export", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Storage    string `json:"storage"`
+			WithKeys   bool   `json:"with_keys"`
+			Passphrase string `json:"passphrase"`
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		slot := in.Storage
+		if slot == "" {
+			slot = "personal"
+		}
+		args := []string{"team", "storage-export", "--secrets-stdin", flag("storage", slot)}
+		if in.WithKeys {
+			args = append(args, "--with-keys")
+		}
+		secrets, _ := json.Marshal(map[string]string{"passphrase": in.Passphrase})
+		s.commandIn(w, secrets, args...)
+	})
+	mux.HandleFunc("POST /api/team/storage/import", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Storage    string `json:"storage"`
+			Text       string `json:"text"`
+			Passphrase string `json:"passphrase"`
+			From       string `json:"from"`
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		slot := in.Storage
+		if slot == "" {
+			slot = "personal"
+		}
+		body, _ := json.Marshal(map[string]string{"text": in.Text, "passphrase": in.Passphrase})
+		s.commandIn(w, body, "team", "storage-import", "--secrets-stdin", flag("storage", slot), flag("from", in.From))
+	})
 	mux.HandleFunc("POST /api/team/connect", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Project    string `json:"project"`

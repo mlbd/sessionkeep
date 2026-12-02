@@ -2,6 +2,8 @@ package cli
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,6 +37,13 @@ const teamUsage = `usage: sessionkeep team storage [--storage personal|shared] -
        sessionkeep team pull [--project ID_OR_PATH] [--yes]
        sessionkeep team disconnect [--project ID_OR_PATH] [--yes]
        sessionkeep team passphrase [--project ID_OR_PATH] [--yes]   show the passphrase stored here for a shared project
+       sessionkeep team storage-check [--storage personal|shared] [--endpoint URL --bucket BUCKET [--region REGION]]
+           (lists the bucket, writes a small test file, reads it back and removes it; with --endpoint and --bucket,
+            checks keys from SESSIONKEEP_TEAM_ACCESS_KEY, SESSIONKEEP_TEAM_SECRET_KEY without saving anything)
+       sessionkeep team storage-export [--storage personal|shared] [--with-keys] [--format code|json]
+           (a setup code or a file for a colleague; --with-keys locks both keys with SESSIONKEEP_TEAM_PASSPHRASE)
+       sessionkeep team storage-import [--storage personal|shared] [--from YOUR-NAME] < EXPORT
+           (reads a setup code or an exported file; locked keys are opened with SESSIONKEEP_TEAM_PASSPHRASE)
        sessionkeep team storage-forget [--storage personal|shared] [--yes]`
 
 // Environment variables that carry secrets into `team connect`.
@@ -83,6 +92,21 @@ func teamCmd(inv invocation, rest []string) error {
 			return err
 		}
 		return teamStorage(inv)
+	case "storage-check":
+		if err := inv.only("storage", "endpoint", "bucket", "region", "secrets-stdin"); err != nil {
+			return err
+		}
+		return teamStorageCheck(inv)
+	case "storage-export":
+		if err := inv.only("storage", "with-keys", "format", "secrets-stdin"); err != nil {
+			return err
+		}
+		return teamStorageExport(inv)
+	case "storage-import":
+		if err := inv.only("storage", "from", "secrets-stdin"); err != nil {
+			return err
+		}
+		return teamStorageImport(inv)
 	case "storage-forget":
 		if err := inv.only("storage", "yes"); err != nil {
 			return err
@@ -202,7 +226,8 @@ func keysGuard() string {
 }
 
 // teamStorage saves a bucket and its keys once, as the personal or the shared storage of this
-// computer. It reads the bucket's listing to prove the keys work; nothing is written there.
+// computer. The connection check runs first (list, write a test file, read it back, remove it);
+// nothing is saved when it fails, and the answer says what most likely is wrong.
 func teamStorage(inv invocation) error {
 	if inv.flags["bucket"] == "" || inv.flags["endpoint"] == "" {
 		return usageErr("%s", teamUsage)
@@ -226,21 +251,220 @@ func teamStorage(inv invocation) error {
 	if err != nil {
 		return err
 	}
-	s := team.Storage{Endpoint: endpoint, Bucket: bucket, Region: region, As: strings.TrimSpace(inv.flags["from"]), SavedAt: time.Now().UTC().Format(time.RFC3339)}
-	ctx, cancel := context.WithTimeout(context.Background(), teamTimeout)
-	defer cancel()
-	if _, err := teamClient(team.Connection{Endpoint: endpoint, Bucket: bucket, Region: region}, sec).List(ctx, "sessionkeep/v1/"); err != nil {
-		return teamErr(err)
+	return saveCheckedStorage(inv, st, slot, team.Storage{Endpoint: endpoint, Bucket: bucket, Region: region, As: strings.TrimSpace(inv.flags["from"])}, sec, "")
+}
+
+// saveCheckedStorage runs the connection check and saves the storage only when it passes.
+func saveCheckedStorage(inv invocation, st state, slot string, s team.Storage, sec team.Secrets, source string) error {
+	res := checkStorage(team.Connection{Endpoint: s.Endpoint, Bucket: s.Bucket, Region: s.Region}, sec)
+	if !res.OK {
+		return checkFailed(inv, res, "Nothing was saved.")
 	}
-	if err := team.PutStorage(st.paths, slot, s, sec); err != nil {
+	s.SavedAt = time.Now().UTC().Format(time.RFC3339)
+	if err := team.PutStorage(st.paths, slot, s, team.Secrets{AccessKey: sec.AccessKey, SecretKey: sec.SecretKey}); err != nil {
 		return err
 	}
 	how := "`sessionkeep team connect --name SHARED-NAME`"
 	if slot == team.Shared {
 		how = "`sessionkeep team connect --name SHARED-NAME --storage shared`"
 	}
-	return inv.emit(map[string]any{"saved": true, "storage": slot, "endpoint": endpoint, "bucket": bucket, "as": s.As, "keys_protected_by_os": keep.Protected},
-		fmt.Sprintf("The bucket %s answered with these keys, and it is saved as your %s storage. %s\nNothing was sent. Share a project through it with %s.\n", bucket, slot, keysGuard(), how))
+	text := fmt.Sprintf("CONNECTED. %s\nThe bucket %s is saved as your %s storage%s. %s\nNo project was sent. Share a project through it with %s.\n", checkLine(res), s.Bucket, slot, source, keysGuard(), how)
+	if res.Warning != "" {
+		text += "Note: " + res.Warning + "\n"
+	}
+	return inv.emit(map[string]any{"saved": true, "storage": slot, "endpoint": s.Endpoint, "bucket": s.Bucket, "as": s.As, "keys_protected_by_os": keep.Protected, "check": res}, text)
+}
+
+const checkTimeout = 45 * time.Second
+
+func checkStorage(conn team.Connection, sec team.Secrets) team.CheckResult {
+	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
+	defer cancel()
+	b := make([]byte, 8)
+	rand.Read(b)
+	return team.Check(ctx, teamClient(conn, sec), time.Now().UTC().Format("20060102T150405Z")+"-"+hex.EncodeToString(b))
+}
+
+func checkLine(res team.CheckResult) string {
+	return fmt.Sprintf("The bucket %s at %s answered: the keys listed it, wrote a test file, read it back and removed it.", res.Bucket, res.Endpoint)
+}
+
+// checkFailed reports a failed connection check: the whole result as data, and what most likely
+// is wrong as text.
+func checkFailed(inv invocation, res team.CheckResult, after string) error {
+	var b strings.Builder
+	fmt.Fprintf(&b, "CONNECTION FAILED. %s\nMost likely:\n", res.Summary)
+	for _, r := range res.Reasons {
+		fmt.Fprintf(&b, "  - %s\n", r)
+	}
+	if res.Detail != "" {
+		fmt.Fprintf(&b, "The storage's answer: %s\n", res.Detail)
+	}
+	b.WriteString(after + "\n")
+	inv.emit(map[string]any{"saved": false, "check": res}, b.String())
+	return &cmdError{ExitFailure, res.Code, strings.TrimSpace(res.Summary + " " + after)}
+}
+
+// teamStorageCheck checks a saved storage, or, with --endpoint and --bucket, a bucket and keys
+// that are not saved yet. It writes one small test file and removes it; nothing else is touched
+// and nothing is saved.
+func teamStorageCheck(inv invocation) error {
+	slot, err := teamSlot(inv)
+	if err != nil {
+		return err
+	}
+	var conn team.Connection
+	var sec team.Secrets
+	if inv.flags["endpoint"] != "" || inv.flags["bucket"] != "" {
+		if conn.Endpoint, conn.Bucket, conn.Region, err = teamPlace(inv); err != nil {
+			return err
+		}
+		if sec, err = teamSecrets(inv); err != nil {
+			return err
+		}
+		if sec.AccessKey == "" || sec.SecretKey == "" {
+			return &cmdError{ExitNeedsConsent, "keys_required", fmt.Sprintf("both storage keys are needed to check a storage that is not saved: set %s and %s for this one command", envTeamAccess, envTeamSecret)}
+		}
+	} else {
+		st, err := load(inv, true)
+		if err != nil {
+			return err
+		}
+		s, keys, ok, _, keyErr := team.GetStorage(st.paths, slot)
+		if !ok {
+			return failErr("storage_not_set", "the %s storage is not set up", slot)
+		}
+		if keyErr != nil {
+			return failErr("team_settings", "the %s storage's keys cannot be read on this computer (%v); save the storage again", slot, keyErr)
+		}
+		conn, sec = team.Connection{Endpoint: s.Endpoint, Bucket: s.Bucket, Region: s.Region}, keys
+	}
+	res := checkStorage(conn, sec)
+	if !res.OK {
+		return checkFailed(inv, res, "")
+	}
+	text := "CONNECTED. " + checkLine(res) + "\n"
+	if res.Warning != "" {
+		text += "Note: " + res.Warning + "\n"
+	}
+	return inv.emit(map[string]any{"storage": slot, "check": res}, text)
+}
+
+// teamStorageExport writes a saved storage as a setup code and as a file, for a colleague to
+// import. The keys are left out unless --with-keys, and then they are locked with a passphrase
+// the person chooses. Only the person can export keys: an AI agent is refused (D133).
+func teamStorageExport(inv invocation) error {
+	slot, err := teamSlot(inv)
+	if err != nil {
+		return err
+	}
+	withKeys := inv.flags["with-keys"] != ""
+	if withKeys && inv.byAgent() {
+		return personRequired("Exporting the storage keys")
+	}
+	format := inv.flags["format"]
+	if format == "" {
+		format = "code"
+	}
+	if format != "code" && format != "json" {
+		return usageErr("--format is code or json")
+	}
+	st, err := load(inv, true)
+	if err != nil {
+		return err
+	}
+	s, keys, ok, _, keyErr := team.GetStorage(st.paths, slot)
+	if !ok {
+		return failErr("storage_not_set", "the %s storage is not set up", slot)
+	}
+	e := team.Export{Kind: team.ExportKind, Format: team.ExportFormat, Endpoint: s.Endpoint, Bucket: s.Bucket, Region: s.Region}
+	if withKeys {
+		if keyErr != nil {
+			return failErr("team_settings", "the %s storage's keys cannot be read on this computer (%v); save the storage again", slot, keyErr)
+		}
+		sec, err := teamSecrets(inv)
+		if err != nil {
+			return err
+		}
+		if len(sec.Passphrase) < team.MinPassphrase {
+			return usageErr("locking the keys needs a passphrase of at least %d characters, from %s or --secrets-stdin", team.MinPassphrase, envTeamPassphrase)
+		}
+		if e.Keys, err = team.LockKeys(keys, sec.Passphrase); err != nil {
+			return failErr("export_failed", "the keys could not be locked: %v", err)
+		}
+	}
+	file, _ := json.MarshalIndent(e, "", "  ")
+	code := e.Code()
+	out := code + "\n"
+	if format == "json" {
+		out = string(file) + "\n"
+	}
+	return inv.emit(map[string]any{"storage": slot, "with_keys": withKeys, "code": code, "file": json.RawMessage(file), "filename": "sessionkeep-storage-" + s.Bucket + ".json"}, out)
+}
+
+// teamStorageImport saves a storage from an export: the setup code or the file, on standard input
+// (with --secrets-stdin, a JSON object with "text" and "passphrase"; otherwise the text itself,
+// with the passphrase from the environment). An export without keys is only read back, so that
+// the person can type their own keys. With keys, the connection check runs before anything is
+// saved. Only the person can do this: an AI agent is refused (D133).
+func teamStorageImport(inv invocation) error {
+	slot, err := teamSlot(inv)
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Text       string `json:"text"`
+		Passphrase string `json:"passphrase"`
+	}
+	raw, err := io.ReadAll(io.LimitReader(inv.stdin, team.MaxExportBytes+4<<10))
+	if err != nil {
+		return usageErr("the export could not be read: %v", err)
+	}
+	if inv.flags["secrets-stdin"] != "" {
+		if json.Unmarshal(raw, &in) != nil {
+			return usageErr("--secrets-stdin expects one JSON object with text and passphrase")
+		}
+	} else {
+		in.Text, in.Passphrase = string(raw), inv.getenv(envTeamPassphrase)
+	}
+	e, err := team.ParseExport(in.Text)
+	if err != nil {
+		return failErr("bad_export", "%v", err)
+	}
+	endpoint, err := s3lite.CheckEndpoint(e.Endpoint)
+	if err != nil || !bucketForm.MatchString(e.Bucket) {
+		return failErr("bad_export", "the export's storage address or bucket name is not valid")
+	}
+	region := e.Region
+	if region == "" {
+		region = "auto"
+	}
+	if e.Keys == "" {
+		return inv.emit(map[string]any{"saved": false, "needs_keys": true, "endpoint": endpoint, "bucket": e.Bucket, "region": region},
+			fmt.Sprintf("This export holds the address and bucket but no keys:\n  storage address: %s\n  bucket: %s\nSave it with your own keys: sessionkeep team storage --endpoint %s --bucket %s\n", endpoint, e.Bucket, endpoint, e.Bucket))
+	}
+	if inv.byAgent() {
+		return personRequired("Saving a storage from an export")
+	}
+	from := strings.TrimSpace(inv.flags["from"])
+	if len(from) > 100 {
+		return usageErr("--from is a short name, at most 100 characters")
+	}
+	if in.Passphrase == "" {
+		return &cmdError{ExitNeedsConsent, "passphrase_required", "the keys in this export are locked: give the passphrase the person who exported it chose"}
+	}
+	keys, err := team.UnlockKeys(e.Keys, in.Passphrase)
+	if errors.Is(err, team.ErrPassphrase) {
+		return failErr("wrong_passphrase", "the passphrase does not unlock the keys in this export; ask the person who made it")
+	}
+	if err != nil {
+		return failErr("bad_export", "%v", err)
+	}
+	st, err := load(inv, true)
+	if err != nil {
+		return err
+	}
+	return saveCheckedStorage(inv, st, slot, team.Storage{Endpoint: endpoint, Bucket: e.Bucket, Region: region, As: from}, keys, " from the export")
 }
 
 func teamStorageForget(inv invocation) error {

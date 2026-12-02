@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,6 +19,10 @@ import (
 type Fake struct {
 	AccessKey, SecretKey string
 	PageSize             int
+	// Buckets, when set, are the only buckets that exist; any other answers 404 NoSuchBucket.
+	Buckets []string
+	// ReadOnly refuses uploads and deletions with 403 AccessDenied, as a read-only token does.
+	ReadOnly bool
 
 	mu      sync.Mutex
 	Objects map[string][]byte // "bucket/key" -> body
@@ -48,6 +53,11 @@ func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	at, err := time.Parse("20060102T150405Z", r.Header.Get("x-amz-date"))
 	path, _ := url.PathUnescape(r.URL.EscapedPath())
+	_, cred, _ := strings.Cut(auth, "Credential=")
+	if keyID, _, _ := strings.Cut(cred, "/"); keyID != f.AccessKey {
+		f.deny(w, http.StatusForbidden, "InvalidAccessKeyId")
+		return
+	}
 	if err != nil || hashHex(body) != r.Header.Get("x-amz-content-sha256") ||
 		authorization(r.Method, path, r.URL.Query(), headers, hashHex(body), f.AccessKey, f.SecretKey, "auto", at) != auth {
 		f.deny(w, http.StatusForbidden, "SignatureDoesNotMatch")
@@ -57,7 +67,18 @@ func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	name := strings.TrimPrefix(path, "/")
 	bucket, key, hasKey := strings.Cut(name, "/")
+	if f.Buckets != nil && !slices.Contains(f.Buckets, bucket) {
+		f.deny(w, http.StatusNotFound, "NoSuchBucket")
+		return
+	}
+	if f.ReadOnly && (r.Method == http.MethodPut || r.Method == http.MethodDelete) {
+		f.deny(w, http.StatusForbidden, "AccessDenied")
+		return
+	}
 	switch {
+	case r.Method == http.MethodDelete && hasKey:
+		delete(f.Objects, name)
+		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodPut && hasKey:
 		if _, exists := f.Objects[name]; exists && r.Header.Get("If-None-Match") == "*" {
 			f.deny(w, http.StatusPreconditionFailed, "PreconditionFailed")

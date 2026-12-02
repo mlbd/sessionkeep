@@ -247,6 +247,10 @@ passphrase**: the two stay in step.
 ### Step 2b: Shared storage (a team's bucket)
 
 1. Get a token for the team bucket from whoever owns the Cloudflare account (Step 1, one per person).
+   Or ask whoever set it up for an **export**: under **Shared storage**, **Export** makes a setup
+   code to paste or a `.json` file, with only the address and bucket, or with the keys locked by a
+   passphrase they make up and tell you separately. You import it with **Import a setup code or
+   file** at the top of **Settings > Cloud storage**.
 2. In **Settings > Cloud storage**, under **Shared storage**, press **Set up** and save it the same way.
 3. On a project's **Sharing** page, choose **Shared storage**.
 4. **The first person** makes up the shared name and passphrase. Everyone else types **exactly
@@ -288,6 +292,12 @@ sessionkeep team connect --name client-site --endpoint URL --bucket client-bucke
 sessionkeep team sync          # shows what would be received and sent
 sessionkeep team sync --yes    # does it
 sessionkeep team list          # which storage each project uses
+sessionkeep team storage-check # list, write a test file, read it back, remove it
+
+# For a colleague: a setup code (or --format json for a file); --with-keys locks the keys
+# with SESSIONKEEP_TEAM_PASSPHRASE
+sessionkeep team storage-export --storage shared --with-keys
+sessionkeep team storage-import --storage shared --from "Your Name" < sessionkeep-storage.json
 ```
 
 ### Good to know
@@ -300,13 +310,19 @@ sessionkeep team list          # which storage each project uses
 - **One passphrase per project.** One project's passphrase cannot open another project's bundles,
   even in the same bucket.
 - **Keys stay on your computer** and are never shown again: protected for your user by Windows,
-  and in a file only you can read on macOS and Linux.
+  and in a file only you can read on macOS and Linux. The one way out is an **export with keys**,
+  which you choose each time and which holds them only locked with a passphrase you make up.
+- **Every save is checked first.** Saving or importing a storage lists the bucket, writes a small
+  test file, reads it back and removes it; when something fails, the dashboard says what most
+  likely is wrong (a key, the bucket name, a read-only token, the network). **Test connection**
+  on a storage's card does the same at any time.
 - **Forgot the passphrase?** A computer still connected can show it again (**Show passphrase**
   on the Sharing page, after a confirmation, or `sessionkeep team passphrase --yes`). If nobody has
   it, the sent bundles cannot be opened by anyone: share again under a new name and passphrase.
   Your own saved memory is never affected.
-- **SessionKeep never deletes anything from a bucket.** Forgetting a storage or stopping sharing
-  only changes your computer.
+- **SessionKeep never deletes anything from a bucket** except the connection check's own test
+  file (under `sessionkeep/v1/.check/`), which it removes straight away. Forgetting a storage or
+  stopping sharing only changes your computer.
 - Built and tested against Cloudflare R2. Other S3-compatible services may work (`--region`).
 
 ---

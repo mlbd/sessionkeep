@@ -38,7 +38,9 @@ disclosed; credit is given unless you prefer otherwise.
 - Shared bundles are encrypted on the sending computer with the project's passphrase
   ([age](https://age-encryption.org)) before upload. Storage keys and passphrases are encrypted
   for the signed-in Windows user (Data Protection API); on macOS and Linux they are kept as plain
-  text in a file only the user can read.
+  text in a file only the user can read. Storage keys leave the computer only in an export the
+  user asks for with keys, locked with a passphrase they choose (age, scrypt); an AI agent is
+  refused that export.
 - The local database is not encrypted. Anyone who can read the user's files, or a backup of
   them, can read what was saved; full-disk encryption protects a lost or stolen computer.
 - An AI agent cannot approve a lasting change for the user. An instruction Claude saves, or one
